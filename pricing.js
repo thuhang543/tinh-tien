@@ -21,19 +21,44 @@
     }
     return {error:'Quy cách chưa có quy tắc. Tách thành các gói có giá hoặc nhập thành tiền.'};
   }
+  const supplied=v=>v!==null&&v!==undefined&&v!=='';
+  function priceFor(product,w,totalWeight,config,kind){
+    if(kind==='ctv'&&['unset','manual'].includes(config.ctvMode))return {error:'Chưa có giá CTV tự động. Nhập đơn giá hoặc thành tiền.'};
+    let result=wholesale(product,w,totalWeight,config);
+    if(!result.error&&kind==='ctv'){
+      if(config.ctvMode==='percent'){
+        const amount=Math.round(result.amount*(1+config.ctvPercent/100));
+        if(!validMoney(amount))return {error:'Tỷ lệ CTV không hợp lệ.'};
+        result={...result,amount,label:result.label+' · CTV '+(config.ctvPercent>0?'+':'')+config.ctvPercent+'%'};
+      }else result={...result,label:result.label+' · CTV bằng giá sỉ'};
+    }
+    return result;
+  }
   function calculate(items,products,config,kind='si',ship=0,discount=0){
     config={...data.defaults,...config};
     const totalWeight=items.reduce((sum,row)=>sum+(validWeight(row.w)?row.w:0),0);
     const map=new Map(products.map(p=>[p.id,p]));
     const lines=items.map(row=>{
-      const product=map.get(row.productId);let result;
-      if(!product||!validWeight(row.w))result={error:!product?'Sản phẩm không tồn tại.':'Nhập khối lượng nguyên dương (g).'};
-      else if(row.manual!==''&&row.manual!==null&&row.manual!==undefined){result=validMoney(row.manual)?{amount:row.manual,label:'Thành tiền nhập tay',manual:true}:{error:'Thành tiền nhập tay không hợp lệ.'};}
-      else if(kind==='ctv'&&(config.ctvMode==='unset'||config.ctvMode==='manual'))result={error:config.ctvMode==='unset'?'Chưa cài đặt giá CTV.':'CTV: nhập thành tiền riêng.'};
-      else {result=wholesale(product,row.w,totalWeight,config);if(!result.error&&kind==='ctv'&&config.ctvMode==='percent'){
-        const amount=Math.round(result.amount*(1+config.ctvPercent/100));result=validMoney(amount)?{...result,amount,label:result.label+' · CTV '+(config.ctvPercent>0?'+':'')+config.ctvPercent+'%'}:{error:'Tỷ lệ CTV không hợp lệ.'};
-      }else if(!result.error&&kind==='ctv')result={...result,label:result.label+' · CTV bằng giá sỉ'};}
-      return {...row,product,...result};
+      const product=map.get(row.productId);const w=row.w;
+      if(!product||!validWeight(w))return {...row,product,error:!product?'Sản phẩm không tồn tại.':'Nhập khối lượng nguyên dương (g).'};
+      // Base price without the quantity discount, for the editable price field.
+      const normal=priceFor(product,w,totalWeight,{...config,reduction:0},kind);
+      const referenceUnit=normal.error?null:(w<1000?normal.amount:normal.amount*1000/w);
+      if(supplied(row.manual))return {...row,product,referenceUnit,...(validMoney(row.manual)?{amount:row.manual,label:'Thành tiền nhập tay',manualOverride:true}:{error:'Thành tiền nhập tay không hợp lệ.'})};
+      const override=supplied(row.unitPrice), explicitDiscount=supplied(row.discountPerKg);
+      const perKg=explicitDiscount?row.discountPerKg:0;
+      const lineDiscount=supplied(row.lineDiscount)?row.lineDiscount:0;
+      if((override&&!validMoney(row.unitPrice))||!validMoney(perKg)||!validMoney(lineDiscount))return {...row,product,referenceUnit,error:'Đơn giá và mức giảm phải là số nguyên không âm.'};
+      // A manually entered per-kg discount replaces the global automatic one,
+      // rather than stacking it twice. A manual price also bypasses global pricing.
+      let result=override?{amount:Math.round(row.unitPrice*(w<1000?1:w/1000)),label:'Đơn giá nhập tay'}:priceFor(product,w,totalWeight,{...config,reduction:config.autoReduction&&!explicitDiscount?config.reduction:0},kind);
+      if(result.error)return {...row,product,referenceUnit,...result};
+      const extra=Math.round(perKg*w/1000)+lineDiscount;
+      const amount=result.amount-extra;
+      if(!validMoney(result.amount)||!validMoney(extra)||!validMoney(amount))return {...row,product,referenceUnit,error:'Mức giảm vượt giá hàng hoặc giá không hợp lệ.'};
+      const saving=extra+(!override&&config.autoReduction&&!explicitDiscount&&!normal.error?Math.max(0,normal.amount-result.amount):0);
+      const label=result.label+(perKg?' · Giảm '+fmt(perKg)+'/kg':'')+(lineDiscount?' · Giảm '+fmt(lineDiscount)+'/dòng':'');
+      return {...row,product,referenceUnit,...result,amount,label,saving,manualSaving:extra};
     });
     const subtotal=lines.reduce((s,l)=>s+(validMoney(l.amount)?l.amount:0),0);
     const complete=items.length>0&&lines.every(l=>!l.error)&&validMoney(ship)&&validMoney(discount)&&discount<=subtotal+ship;

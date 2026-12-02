@@ -53,6 +53,6 @@
     m(14,'Chà bông mắm nhĩ đặc biệt',{200:70,300:100,500:165,1000:320,3000:300,5000:280},'450k'),
     m(15,'Khô gà ngon - Không bột',{200:55,300:75,500:125,1000:240,3000:225,5000:210},'380k - 400k')
   ];
-  const data={products,groups:{snack:'Bánh, kẹo & ăn vặt',fruit:'Ô mai & trái cây sấy',dry:'Khô bò, gà, heo & mực'},tiers:[200,250,300,350,400,500,1000,3000,5000,10000],defaults:{threshold:10000,reduction:10000,reductionMode:'perKg',bulkMin:0,allowFraction:false,ctvMode:'unset',ctvPercent:0}};
+  const data={products,groups:{snack:'Bánh, kẹo & ăn vặt',fruit:'Ô mai & trái cây sấy',dry:'Khô bò, gà, heo & mực'},tiers:[200,250,300,350,400,500,1000,3000,5000,10000],defaults:{threshold:10000,autoReduction:false,reduction:10000,reductionMode:'perKg',bulkMin:0,allowFraction:false,ctvMode:'unset',ctvPercent:0}};
   root.NhaTiData=data;if(typeof module!=='undefined')module.exports=data;
 })(typeof globalThis!=='undefined'?globalThis:this);
